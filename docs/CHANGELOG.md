@@ -4,7 +4,19 @@ Dated log of drastic/significant changes — bug fixes touching core flows (chec
 
 ---
 
-## 2026-11-28 (night) — Finances: founder pay, PayFast payout fees, cash reserve, tabbed redesign
+## 2026-11-28 (late night) — Payout fees only when recorded; real PayFast timing
+
+- **What went wrong:** the previous entry invented a "payout every 7 days" schedule and estimated 4 × R10 payout fees for November. Umzila can't see PayFast payouts, because PayFast notifies payments, not payouts. The founder also requests each payout by hand.
+- **Fix:** `docs/plans/sql/42_payout_recorded_only.sql`.
+  - `fin_summary` no longer estimates payout fees. Only recorded "PayFast payout fee" expenses count. Finances → Cash → "Record a payout" opens the expense form pre-filled with R10.
+  - `totals.cash.payouts_recorded` is new.
+  - `finance.payfast_payout_every_days` is removed. `payfast_hold_days` is 3 and `payfast_bank_days` is 2 (business days after the payout request).
+  - `fin_cash_position` uses those: money still held = PayFast net of the last hold days. The reserve covers hold + bank days (5).
+- November profit is back to R561.95. The reserve at 40 orders a day is ≈ R21.3k with riders paid instantly, or R16.8k with riders paid weekly.
+
+**Files:** `finances-admin.js`, migration 42, `docs/systems/finances.md`, `CLAUDE.md`.
+
+## 2026-11-28 (night) — Finances: founder pay, PayFast payout fees, cash reserve, tabbed redesign (payout parts corrected above)
 
 - **Asked:** show profit with founder rider pay, then the actual profit without it. Count PayFast's flat R10 fee per bank payout. Show the money actually moved and the 5-day worst case until it reaches the bank. Move product prices out of the way. Fix scrolling that pushed the whole admin page up. Make the page clean.
 - **Server** (`docs/plans/sql/41_finance_cash_founder.sql`):

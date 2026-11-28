@@ -37,8 +37,8 @@
     rider_priority_share: 7,
     count_rider_pay_as_cost: false,
     payfast_payout_fee: 10,
-    payfast_payout_every_days: 7,
-    payfast_bank_days: 5,
+    payfast_hold_days: 3,
+    payfast_bank_days: 2,
     tips_go_to: 'umzila',
     seller_codes_funded_by: 'seller',
     manual_discount_funded_by: 'umzila',
@@ -287,8 +287,6 @@
       { key: 'income', label: 'Other income', amount: num(amountOf(t.other_income)), sign: 1, items: oiItems },
       { key: 'expenses', label: 'Expenses', amount: num(amountOf(t.expenses)), sign: -1, items: exItems, note: 'Monthly costs count once for every month the period touches.' }
     );
-    if (num(t.payout_fees)) rows.push({ key: 'payout', label: 'PayFast payout fees', amount: num(t.payout_fees), sign: -1, est: true,
-      note: num(t.payouts_estimated) + ' payout' + (num(t.payouts_estimated) === 1 ? '' : 's') + ' × ' + money(S.settings.payfast_payout_fee) + ' (one every ' + num(S.settings.payfast_payout_every_days) + ' days). Type real ones under Expenses → “PayFast payout fee” to replace this estimate.' });
     rows.push({ key: 'net', label: 'Profit', amount: num(t.net_profit), total: true, big: true, note: num(t.founder_pay) ? 'Founder rider pay still counted as Umzila’s money' : '' });
     if (num(t.founder_pay)) rows.push(
       { key: 'founder', label: 'Founder rider pay', amount: num(t.founder_pay), sign: -1, note: 'What the founders earned delivering. Theirs to take or put back in.' },
@@ -394,7 +392,7 @@
     var flow = [
       ['Paid through PayFast', c.payfast_gross, 1],
       ['PayFast fees', c.payfast_fees, -1],
-      ['Payout fees' + (has(c.payouts) && c.payouts !== null ? ' (≈ ' + num(c.payouts) + ' × ' + money(S.settings.payfast_payout_fee) + ')' : ''), c.payout_fees, -1]
+      ['Payout fees (' + num(c.payouts_recorded) + ' payout' + (num(c.payouts_recorded) === 1 ? '' : 's') + ' recorded)', c.payout_fees, -1]
     ];
     h += '<div class="fn-flow">' + flow.map(function (f) { return '<div class="fn-fr"><span>' + esc(f[0]) + '</span><b>' + (f[2] < 0 ? '− ' : '') + money(f[1]) + '</b></div>'; }).join('') +
       '<div class="fn-fr tot"><span>Reaches your bank</span><b>' + money(c.to_bank) + '</b></div>' +
@@ -404,27 +402,27 @@
       '<div class="fn-fr"><span>To riders' + (num(c.founder_pay) ? ' (incl. ' + money(c.founder_pay) + ' founder pay)' : '') + '</span><b>' + money(c.paid_to_riders) + '</b></div>' +
       (num(c.own_stock) ? '<div class="fn-fr"><span>Our own stock (drinks)</span><b>' + money(c.own_stock) + '</b></div>' : '') +
       (num(c.refunds) ? '<div class="fn-fr"><span>Refunds</span><b>' + money(c.refunds) + '</b></div>' : '') + '</div>';
-    return h + '<p class="fn-help">PayFast keeps its fee on every payment and charges a flat ' + money(S.settings.payfast_payout_fee) + ' each time it pays your bank, whatever the amount.</p></div>';
+    return h + '<div class="fn-actions"><button type="button" class="fn-btn primary" data-act="payout-new">Record a payout</button></div>' +
+      '<p class="fn-help">PayFast doesn’t tell Umzila when you pay money out, so record each payout you request here (' + money(S.settings.payfast_payout_fee) + ' fee). It is saved under Expenses → “PayFast payout fee” and comes off the profit.</p></div>';
   }
   // Cash position now + reserve (fin_cash_position). Not tied to the period above.
   function positionCard() {
     var h = '<div class="fn-card"><div class="fn-h"><h3>Cash reserve</h3><span class="fn-muted">right now</span></div>';
     if (S.cashErr) return h + '<div class="fn-warn">' + esc(S.cashErr) + '</div></div>';
     if (!S.cash) return h + '<p class="fn-muted">Loading…</p></div>';
-    var c = S.cash, st = o(c.settings), pc = o(c.pace), w = o(c.waiting), p = o(c.plan);
+    var c = S.cash, st = o(c.settings), pc = o(c.pace), w = o(c.held), p = o(c.plan);
     h += '<div class="fn-hero two">' +
-      '<div class="fn-stat"><span>Still in PayFast or on the way</span><b>' + money(w.amount) + '</b><small>' + num(w.orders) + ' PayFast order' + (num(w.orders) === 1 ? '' : 's') + ' since ' + esc(fmtShort(w.since)) + ' (worst case)</small></div>' +
-      '<div class="fn-stat"><span>Days until money reaches your bank</span><b class="fn-plain">up to ' + num(st.wait_days) + '</b><small>payout every ' + num(st.payout_every_days) + ' days + ' + num(st.bank_days) + ' days for PayFast to release and pay it</small></div></div>';
+      '<div class="fn-stat"><span>Still held by PayFast</span><b>' + money(w.amount) + '</b><small>' + num(w.orders) + ' PayFast order' + (num(w.orders) === 1 ? '' : 's') + ' since ' + esc(fmtShort(w.since)) + ' (held up to ' + num(st.hold_days) + ' days)</small></div>' +
+      '<div class="fn-stat"><span>Payment to your bank</span><b class="fn-plain">up to ' + num(st.wait_days) + ' days</b><small>held ' + num(st.hold_days) + ' days, then up to ' + num(st.bank_days) + ' business days after you request a payout</small></div></div>';
     h += '<div class="fn-plan"><label for="fnOpd">Plan for</label><input type="number" inputmode="decimal" min="1" max="1000" step="1" id="fnOpd" value="' + esc(p.orders_per_day) + '"><span>orders a day</span>' +
       '<button type="button" class="fn-btn sm" data-act="opd">Work it out</button></div>';
     h += '<div class="fn-flow">' +
       '<div class="fn-fr"><span>Paid to stores each day</span><b>' + money(p.stores_per_day) + '</b></div>' +
       '<div class="fn-fr"><span>Paid to riders each day</span><b>' + money(p.riders_per_day) + '</b></div>' +
       '<div class="fn-fr tot"><span>Keep in the bank — riders paid straight away</span><b>' + money(p.reserve_riders_instant) + '</b></div>' +
-      '<div class="fn-fr"><span>Keep in the bank — riders paid weekly</span><b>' + money(p.reserve_riders_weekly) + '</b></div>' +
-      '<div class="fn-fr"><span>Payout fees a month</span><b>' + money(p.payout_fees_month) + '</b></div></div>';
-    return h + '<p class="fn-help">Based on the last ' + num(pc.days) + ' days: ' + num(pc.orders) + ' orders, ' + pct(pc.payfast_share) + ' paid through PayFast, average ' + money(pc.avg_payfast_order) +
-      ' (stores ' + money(pc.store_per_order) + ', rider ' + money(pc.rider_per_order) + ' per order). Cash orders pay for themselves. Change the payout timing in Settings.</p></div>';
+      '<div class="fn-fr"><span>Keep in the bank — riders paid weekly</span><b>' + money(p.reserve_riders_weekly) + '</b></div></div>';
+    return h + '<p class="fn-help">Assumes you request a payout as soon as money is released, so it covers ' + num(st.wait_days) + ' days of paying stores (and riders). Waiting longer before a payout, or a weekend or public holiday, needs more — add a day’s worth for each extra day. Based on the last ' + num(pc.days) + ' days: ' + num(pc.orders) + ' orders, ' + pct(pc.payfast_share) + ' paid through PayFast, average ' + money(pc.avg_payfast_order) +
+      ' (stores ' + money(pc.store_per_order) + ', rider ' + money(pc.rider_per_order) + ' per order). Cash orders pay for themselves.</p></div>';
   }
   function rangeBar() {
     var rg = S.range, t = sastDate();
@@ -605,9 +603,9 @@
     if (S.settingsErr) h += '<div class="fn-warn">Couldn’t load the finance settings: ' + esc(S.settingsErr) + '</div>';
     h += msg('assump') + '<div class="fn-grid">' +
       '<div class="fn-field"><label for="fnMarkup">Default mark-up % (products without a store price)</label><input type="number" inputmode="decimal" id="fnMarkup" min="0" max="100" step="0.1" value="' + esc(st.default_markup_percent) + '"><div class="fn-help">Store owed = price ÷ (1 + mark-up). 12 % → R137 plate owes the store ≈ R122.32. Lines using this are marked ≈.</div></div>' +
-      '<div class="fn-field"><label for="fnPayoutEvery">PayFast pays my bank every … days</label><input type="number" inputmode="numeric" id="fnPayoutEvery" min="1" max="31" step="1" value="' + esc(st.payfast_payout_every_days) + '"><div class="fn-help">Match your PayFast payout setting (e.g. 3, 7 or 30). Used for payout fees and the cash reserve.</div></div>' +
-      '<div class="fn-field"><label for="fnPayoutFee">PayFast payout fee (R per payout)</label><input type="number" inputmode="decimal" id="fnPayoutFee" min="0" max="100" step="0.5" value="' + esc(st.payfast_payout_fee) + '"><div class="fn-help">Flat fee each time PayFast pays your bank, whatever the amount.</div></div>' +
-      '<div class="fn-field"><label for="fnBankDays">Extra days until it reaches the bank (worst case)</label><input type="number" inputmode="numeric" id="fnBankDays" min="0" max="15" step="1" value="' + esc(st.payfast_bank_days) + '"><div class="fn-help">Fees released after 2 days + payout takes 2 days + 1 spare = 5.</div></div>' +
+      '<div class="fn-field"><label for="fnHoldDays">PayFast holds new payments for (days)</label><input type="number" inputmode="numeric" id="fnHoldDays" min="0" max="15" step="1" value="' + esc(st.payfast_hold_days) + '"><div class="fn-help">Before you can pay the money out (2–3 days).</div></div>' +
+      '<div class="fn-field"><label for="fnBankDays">A payout reaches my bank within (business days)</label><input type="number" inputmode="numeric" id="fnBankDays" min="0" max="15" step="1" value="' + esc(st.payfast_bank_days) + '"><div class="fn-help">After you request it.</div></div>' +
+      '<div class="fn-field"><label for="fnPayoutFee">PayFast payout fee (R per payout)</label><input type="number" inputmode="decimal" id="fnPayoutFee" min="0" max="100" step="0.5" value="' + esc(st.payfast_payout_fee) + '"><div class="fn-help">Flat fee per payout, whatever the amount. Filled in when you record a payout (Cash tab).</div></div>' +
       '<div class="fn-field"><label class="fn-check"><input type="checkbox" id="fnRiderCost"' + (st.count_rider_pay_as_cost ? ' checked' : '') + '> External riders — take rider pay off profit</label><div class="fn-help">On: every order paid <b>from the moment you save</b> has its rider pay taken off Umzila’s profit (riders paid per delivery). Off: from then on it isn’t. Founder riders (admin → Riders) never count as a cost. Every rider, staff too, is paid the split below. Earlier orders never change.' + riderPeriods(st.rider_pay_cost_periods) + '</div></div>' +
       '<div class="fn-field"><label for="fnRiderShare">External riders get this % of the delivery fee</label><input type="number" inputmode="decimal" id="fnRiderShare" min="50" max="100" step="0.5" value="' + esc(st.rider_delivery_share_percent) + '"><div class="fn-help">Umzila keeps the rest. Free delivery: the rider still gets this % of the normal fee (Umzila pays it).</div></div>' +
       '<div class="fn-field"><label for="fnRiderPrio">External riders get this much of a priority fee (R)</label><input type="number" inputmode="decimal" id="fnRiderPrio" min="0" max="100" step="0.5" value="' + esc(st.rider_priority_share) + '"><div class="fn-help">Umzila keeps the rest of the priority fee.</div></div>' +
@@ -842,12 +840,12 @@
     var share = Number($('fnRiderShare').value), prio = Number($('fnRiderPrio').value);
     if (!(share >= 50 && share <= 100)) { setMsg('assump', 'The rider’s share of the delivery fee must be 50–100 %.', false); return render(); }
     if (!(prio >= 0 && prio <= 100)) { setMsg('assump', 'The rider’s share of priority must be R0–R100.', false); return render(); }
-    var every = Number($('fnPayoutEvery').value), pfee = Number($('fnPayoutFee').value), bank = Number($('fnBankDays').value);
-    if (!(every >= 1 && every <= 31 && Math.round(every) === every)) { setMsg('assump', 'PayFast payout days must be a whole number from 1 to 31.', false); return render(); }
+    var hold = Number($('fnHoldDays').value), pfee = Number($('fnPayoutFee').value), bank = Number($('fnBankDays').value);
+    if (!(hold >= 0 && hold <= 15 && Math.round(hold) === hold)) { setMsg('assump', 'Hold days must be a whole number from 0 to 15.', false); return render(); }
     if (!(pfee >= 0 && pfee <= 100)) { setMsg('assump', 'The payout fee must be R0–R100.', false); return render(); }
-    if (!(bank >= 0 && bank <= 15 && Math.round(bank) === bank)) { setMsg('assump', 'Extra bank days must be a whole number from 0 to 15.', false); return render(); }
+    if (!(bank >= 0 && bank <= 15 && Math.round(bank) === bank)) { setMsg('assump', 'Bank days must be a whole number from 0 to 15.', false); return render(); }
     var own = Array.prototype.map.call(document.querySelectorAll('#fnAssump [data-own]:checked'), function (i) { return i.dataset.own; });
-    var res = await saveWith(function (v) { v.own_store_ids = own; v.default_markup_percent = Number(mk); v.count_rider_pay_as_cost = rider; v.rider_delivery_share_percent = share; v.rider_priority_share = prio; v.seller_codes_funded_by = sc; v.manual_discount_funded_by = md; v.tips_go_to = tp; v.payfast_payout_every_days = every; v.payfast_payout_fee = pfee; v.payfast_bank_days = bank; });
+    var res = await saveWith(function (v) { v.own_store_ids = own; v.default_markup_percent = Number(mk); v.count_rider_pay_as_cost = rider; v.rider_delivery_share_percent = share; v.rider_priority_share = prio; v.seller_codes_funded_by = sc; v.manual_discount_funded_by = md; v.tips_go_to = tp; v.payfast_hold_days = hold; v.payfast_payout_fee = pfee; v.payfast_bank_days = bank; });
     setMsg('assump', res.ok ? 'Saved. Figures updated.' : res.error, res.ok); S.openAssump = true;
     if (res.ok) { await Promise.all([reloadMoney(), loadPrices(), loadCash()]); render(); } else render();
   }
@@ -1000,6 +998,7 @@
       else if (a === 'more') { S.shown += PAGE; render(); }
       else if (a === 'order') { if (e.target.closest('.fn-switch')) return; openOrder(b.dataset.id); }
       else if (a === 'entry-new') entryForm(null, b.dataset.kind, b.dataset.rec);
+      else if (a === 'payout-new') entryForm({ kind: 'expense', category: 'PayFast payout fee', description: 'Payout to bank', amount: num(S.settings.payfast_payout_fee) || 10 });
       else if (a === 'entry-edit') { var en = (S.entries || []).filter(function (x) { return String(x.id) === b.dataset.id; })[0]; if (en) entryForm(en); }
       else if (a === 'void') voidEntry(b.dataset.id, 'entry');
       else if (a === 'goto') { var li = document.querySelector('.menu li[data-section="' + b.dataset.s + '"]'); if (li) li.click(); }

@@ -100,14 +100,7 @@ The page reads the settings with `fin_settings_get()`, which never returns `stor
 - **Founder rider pay.** `drivers.founder_rider` riders (the co-founders) are paid per delivery like any rider, but their pay is never a cost (`fin__rider_pay_is_cost`). `fin_summary` shows two figures:
   - `net_profit` ("Profit") still includes the founder pay.
   - `net_after_founder` takes off `founder_pay`, which is their rider pay on orders paid from `finance.rider_split_from`.
-- **PayFast payout fee.** PayFast charges a flat `payfast_payout_fee` (R10) each time it pays the bank.
-  - The estimate is `ceil(days so far in the period / payfast_payout_every_days)` payouts, and only when PayFast took money in the period. It is taken off `net_profit`.
-  - Typed expenses in the category "PayFast payout fee" replace the estimate for that period.
-- **Money moved** (`totals.cash`):
-  - PayFast gross → fees → payout fees → to bank.
-  - Cash in hand: manual orders.
-  - Paid to stores, riders and founders.
-- **Cash reserve** (`fin_cash_position(p_orders_per_day)`):
-  - Money still in PayFast = PayFast net of the last `payout_every + payfast_bank_days` days. That is the worst case: fees are released after 2 days, the payout takes 2, plus 1 spare, so 5.
-  - The reserve is per-PayFast-order store and rider amounts (last 14 days) × the planned orders a day × the share paid through PayFast × those days, plus one payout fee. It's worked out two ways: riders paid instantly, or weekly.
+- **PayFast payout fee.** PayFast charges a flat `payfast_payout_fee` (R10) per payout. Payouts are requested by hand and PayFast does not notify them, so they count only when recorded: Cash tab → "Record a payout" adds an Expenses "PayFast payout fee" entry. Never estimate them. (Migration 41 briefly guessed a 7-day schedule; 42 removed that.)
+- **Money moved** (`totals.cash`): PayFast gross → fees → recorded payout fees → to bank; cash in hand (manual orders); paid to stores, riders and founders; `payouts_recorded`.
+- **Cash reserve** (`fin_cash_position(p_orders_per_day)`): PayFast holds new payments `payfast_hold_days` (3). A requested payout then takes up to `payfast_bank_days` (2 business days), so 5 days in total. "Still held" = PayFast net of the last hold days. The reserve covers those 5 days of store and rider payouts at the planned orders a day, assuming a payout is requested as soon as money is released. Weekends, holidays or later requests need more.
 - **Page.** The page is tabbed and only scrolls `<main>`. admin.html locks `body` and `.app`, and `scrollIntoView` or a plain `focus()` would scroll them and shove the whole admin page up. `lockLayout()` undoes any stray layout scroll.
