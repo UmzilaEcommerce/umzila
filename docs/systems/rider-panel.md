@@ -54,6 +54,10 @@ Every change still goes through the existing functions: `driver-heartbeat`, `res
 - **"On your current trip":** the sum of accepted offers' `payout_amount` on an unfinished route. It's an estimate; the trigger's figure is what's owed.
 - **Paying a rider:** admin → Riders → "Mark R… paid" runs `admin_rider_pay(driver, reference)`. It sets every pending payout to `paid` with `paid_at`, `paid_reference` and `paid_by` (new columns). It records the payment; it doesn't move money. The rider sees it under "Payments to you".
 
+## Staff riders
+
+`drivers.staff_paid` (admin → Riders → "Staff (paid by salary)"): the trigger `driver_payouts_staff_paid` marks each of their payouts paid on insert, so there is never anything "to be paid" for staff. There are no `drivers` RLS insert/update policies for riders any more: rows come only from rider_apply / admin RPCs / the service role.
+
 ## "External riders" in Finances (rider pay as a cost, by period)
 
 **The old behaviour:** `site_settings` `finance.count_rider_pay_as_cost` was one global switch, so flipping it re-wrote the profit of **every** past order.

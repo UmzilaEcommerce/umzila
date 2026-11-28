@@ -105,7 +105,7 @@ exports.handler = async function (event) {
     // First-ever heartbeat for this user -- self-register as a driver
     // (this is intentionally how a rep's account becomes a driver; no
     // separate onboarding/seeding step exists or is needed for the pilot).
-    const insertPayload = { user_id: user.id, is_online: isOnline, last_seen_at: nowIso };
+    const insertPayload = { user_id: user.id, is_online: isOnline, last_seen_at: nowIso, eligibility_status: 'eligible' }; // staff only (checked above); the column default is 'pending'
     if (hasLocation) {
       insertPayload.last_location = `SRID=4326;POINT(${lon} ${lat})`;
       insertPayload.last_location_at = nowIso;

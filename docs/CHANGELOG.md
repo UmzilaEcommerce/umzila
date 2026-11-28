@@ -4,6 +4,15 @@ Dated log of drastic/significant changes — bug fixes touching core flows (chec
 
 ---
 
+## 2026-11-28 (late) — Staff riders always show as paid; drivers RLS hole closed
+
+- **Staff riders** (`drivers.staff_paid`, admin → Riders → "Staff (paid by salary)"): the `driver_payouts_staff_paid` BEFORE INSERT trigger marks every payout of a staff rider `paid` (reference "Staff rider — paid by salary") as the trip finishes, so /rider shows "Paid" and admin shows nothing owed. Switching it on also settles anything still owed (`admin_rider_set_staff_paid`). ntandob38 (R232.10, 5 trips) and Siphamandla (R560.29, 14 trips) are set to staff and fully marked paid.
+- **Security:** the RLS policies `drivers_insert_own` / `drivers_update_own` let any signed-in account create its own rider row (default `eligible`) or change its own `eligibility_status`, which got round /rider approval. Both are dropped (no page writes drivers directly), and the column default is now `pending`. `driver-heartbeat.js` sets `eligible` explicitly when it self-registers staff.
+
+**Files:** `docs/plans/sql/39_staff_riders_paid.sql` (applied), `riders-admin.js`, `netlify/functions/driver-heartbeat.js`.
+
+---
+
 ## 2026-11-28 (night) — New rider pay split (external riders)
 
 **Founder rule:** an external rider gets **90 % of the delivery fee the customer paid**, plus **R7 of a priority fee**. Umzila keeps 10 % of delivery, the food mark-up, R8 of priority and the house drinks margin. On free delivery the rider still gets 90 % of the normal fee, and Umzila pays it. Staff riders (External riders off) keep the old band (R34 + R0.40/km after 3 km, +R3 per extra store, max R45, R39 unknown).

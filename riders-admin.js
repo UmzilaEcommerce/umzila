@@ -43,6 +43,7 @@
       '<p style="font-size:12px;color:#6b7280;margin-top:12px">A rider earns per delivery when their trip finishes: R34 for the first 3 road-km, +R0.40/km, +R3 per extra store, max R45 (R39 if the distance is unknown). “Mark paid” records that you paid them everything owed; it does not move money. Whether rider pay counts as a cost in your profit is set in Finances → Assumptions (“External riders”).</p>';
     $('rdAddBtn').onclick = addRider;
     mount.querySelectorAll('[data-rd-status]').forEach(function (b) { b.onclick = function () { setStatus(b.dataset.id, b.dataset.rdStatus); }; });
+    mount.querySelectorAll('[data-rd-staff]').forEach(function (c) { c.onchange = function () { setStaff(c.dataset.rdStaff, c.checked); }; });
     mount.querySelectorAll('[data-rd-pay]').forEach(function (b) { b.onclick = function () { pay(b.dataset.rdPay, b.dataset.amount); }; });
   }
   function box(k, v, bg) { return '<div style="background:' + bg + ';border-radius:12px;padding:12px"><div style="font-size:12px;color:#6b7280">' + esc(k) + '</div><div style="font-size:20px;font-weight:800">' + esc(v) + '</div></div>'; }
@@ -51,12 +52,13 @@
     var st = STATUS[x.status] || [x.status, '#f3f4f6', '#374151'];
     var badge = '<span style="font-size:11px;font-weight:800;padding:3px 8px;border-radius:999px;background:' + st[1] + ';color:' + st[2] + '">' + esc(st[0]) + '</span>' +
       (x.online ? ' <span style="font-size:11px;font-weight:800;padding:3px 8px;border-radius:999px;background:#dcfce7;color:#166534">● Online</span>' : '') +
-      (x.is_staff ? ' <span style="font-size:11px;font-weight:800;padding:3px 8px;border-radius:999px;background:#e0e7ff;color:#3730a3">Staff</span>' : '');
+      (x.staff_paid ? ' <span style="font-size:11px;font-weight:800;padding:3px 8px;border-radius:999px;background:#e0e7ff;color:#3730a3">Staff — paid by salary</span>' : '');
     var actions = [];
     if (x.status === 'pending') actions.push(btn('Approve', 'eligible', x.id, '#166534'));
     if (x.status === 'eligible') actions.push(btn('Pause', 'suspended', x.id, '#991b1b'));
     if (x.status === 'suspended') actions.push(btn('Resume', 'eligible', x.id, '#166534'));
-    var payBox = Number(x.owed) > 0
+    actions.push('<label style="display:flex;gap:6px;align-items:center;font-size:12.5px;font-weight:600;white-space:nowrap"><input type="checkbox" data-rd-staff="' + esc(x.id) + '"' + (x.staff_paid ? ' checked' : '') + '> Staff (paid by salary)</label>');
+    var payBox = Number(x.owed) > 0 && !x.staff_paid
       ? '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;align-items:center"><input id="rdRef-' + esc(x.id) + '" placeholder="Payment reference (e.g. EFT 28 Nov)" style="flex:1;min-width:180px;padding:7px 9px;border:1px solid #d1d5db;border-radius:8px;font-size:13px">' +
         '<button class="small-btn" data-rd-pay="' + esc(x.id) + '" data-amount="' + esc(x.owed) + '" style="background:#0a2f66;color:#fff">Mark ' + R(x.owed) + ' paid</button></div>'
       : '';
@@ -93,6 +95,14 @@
     var r = await sb().rpc('admin_rider_pay', { p_driver: id, p_reference: ref });
     if (r.error) return toast('Could not record the payment: ' + r.error.message);
     toast('Recorded: ' + R(r.data && r.data.amount) + ' paid (' + ((r.data && r.data.payouts) || 0) + ' trips)');
+    load();
+  }
+
+  // Staff riders are paid by salary: every trip of theirs is marked paid as it finishes (driver_payouts_staff_paid trigger).
+  async function setStaff(id, on) {
+    var r = await sb().rpc('admin_rider_set_staff_paid', { p_driver: id, p_on: !!on });
+    if (r.error) return toast('Could not update: ' + r.error.message);
+    toast(on ? 'Staff rider — their deliveries now show as paid automatically' + (r.data && r.data.payouts ? ' (' + R(r.data.amount) + ' owed marked paid)' : '') : 'Paid per delivery again — new trips show as “to be paid”');
     load();
   }
 
