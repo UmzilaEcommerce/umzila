@@ -4,6 +4,24 @@ Dated log of drastic/significant changes — bug fixes touching core flows (chec
 
 ---
 
+## 2026-11-28 (night) — Finances: founder pay, PayFast payout fees, cash reserve, tabbed redesign
+
+- **Asked:** show profit with founder rider pay, then the actual profit without it. Count PayFast's flat R10 fee per bank payout. Show the money actually moved and the 5-day worst case until it reaches the bank. Move product prices out of the way. Fix scrolling that pushed the whole admin page up. Make the page clean.
+- **Server** (`docs/plans/sql/41_finance_cash_founder.sql`):
+  - New figures in `fin_summary` totals:
+    - `founder_pay`: rider pay of `drivers.founder_rider` deliveries on orders paid from `rider_split_from`.
+    - `payout_fees`: an estimate of `ceil(days / payfast_payout_every_days) × payfast_payout_fee`. It is replaced by typed "PayFast payout fee" expenses when there are any.
+    - `net_profit` now has the payout fees taken off.
+    - `net_after_founder`.
+    - `cash`: PayFast in → fees → payout fees → to bank, plus cash in hand and what was paid to stores and riders.
+  - New `fin_cash_position(p_orders_per_day)`: money still in PayFast (worst case), pace over the last 14 days, and the reserve needed with riders paid instantly or weekly.
+  - New settings `payfast_payout_fee` (10), `payfast_payout_every_days` (7) and `payfast_bank_days` (5).
+- **Page** (`finances-admin.js`):
+  - Tabs: Overview (three headline numbers + P&L), Cash, Orders, Stores & payments, Expenses, Store prices (with our own stock costs), Settings (payout timing fields).
+  - Restyled in the checkout's palette.
+- **Scroll bug:** a filter click called `scrollIntoView`, and the search box re-focused with scrolling. Both also scroll admin.html's locked `.app` and `<body>` (`overflow:hidden`), which pushed the whole site up. Now the page only scrolls `<main>` (`toTop`), focuses with `preventScroll`, and resets any stray scroll of the layout (`lockLayout`).
+- November: gross profit R561.95 → profit R521.95 (4 estimated payouts × R10).
+
 ## 2026-11-28 (evening) — Staff deliver as riders; founder pay stays in profit
 
 - **Reported:** the founder wants staff paid per delivery like any rider, so they can see what each trip earns. An admin marks it paid. Because both are co-founders, their pay stays Umzila's money in Finances.

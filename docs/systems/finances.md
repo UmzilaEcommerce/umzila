@@ -94,3 +94,20 @@ The page reads the settings with `fin_settings_get()`, which never returns `stor
 2. Change the engine (`fin__order_lines`) and re-run `docs/plans/sql/fin_checks.sql`. The order-level `umzila` components must add up to `net` (±3c), and the summary waterfall must add up exactly.
 3. Run the functions as an admin in a rolled-back block, set up with `set_config('request.jwt.claims', …)` and `set local role authenticated`. Compare the number of paid orders, the gross and the fees against raw `orders` SQL. As of 2026-11-17, all-time gross is R9 724 = PayFast/total gross R9 829 − R100 enrolment − the R5 test, and fees are R179.53 = R182.01 − R2.48 for the test.
 4. Don't add a second money sum anywhere. A new screen calls the same functions.
+
+## Founder pay, payout fees and cash (2026-11-28)
+
+- **Founder rider pay.** `drivers.founder_rider` riders (the co-founders) are paid per delivery like any rider, but their pay is never a cost (`fin__rider_pay_is_cost`). `fin_summary` shows two figures:
+  - `net_profit` ("Profit") still includes the founder pay.
+  - `net_after_founder` takes off `founder_pay`, which is their rider pay on orders paid from `finance.rider_split_from`.
+- **PayFast payout fee.** PayFast charges a flat `payfast_payout_fee` (R10) each time it pays the bank.
+  - The estimate is `ceil(days so far in the period / payfast_payout_every_days)` payouts, and only when PayFast took money in the period. It is taken off `net_profit`.
+  - Typed expenses in the category "PayFast payout fee" replace the estimate for that period.
+- **Money moved** (`totals.cash`):
+  - PayFast gross → fees → payout fees → to bank.
+  - Cash in hand: manual orders.
+  - Paid to stores, riders and founders.
+- **Cash reserve** (`fin_cash_position(p_orders_per_day)`):
+  - Money still in PayFast = PayFast net of the last `payout_every + payfast_bank_days` days. That is the worst case: fees are released after 2 days, the payout takes 2, plus 1 spare, so 5.
+  - The reserve is per-PayFast-order store and rider amounts (last 14 days) × the planned orders a day × the share paid through PayFast × those days, plus one payout fee. It's worked out two ways: riders paid instantly, or weekly.
+- **Page.** The page is tabbed and only scrolls `<main>`. admin.html locks `body` and `.app`, and `scrollIntoView` or a plain `focus()` would scroll them and shove the whole admin page up. `lockLayout()` undoes any stray layout scroll.

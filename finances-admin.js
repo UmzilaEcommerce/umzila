@@ -36,6 +36,9 @@
     rider_delivery_share_percent: 90,
     rider_priority_share: 7,
     count_rider_pay_as_cost: false,
+    payfast_payout_fee: 10,
+    payfast_payout_every_days: 7,
+    payfast_bank_days: 5,
     tips_go_to: 'umzila',
     seller_codes_funded_by: 'seller',
     manual_discount_funded_by: 'umzila',
@@ -68,8 +71,12 @@
     prices: null, pricesErr: null, pricesAll: false, priceQ: '',
     settings: clone(DEFAULTS), settingsRow: null, settingsErr: null,
     house: null, sellers: null, feeDefaults: null,
-    gran: 'day', filter: null, shown: PAGE, q: '', msgs: {}, loaded: false, loading: false, openAssump: false
+    gran: 'day', filter: null, shown: PAGE, q: '', msgs: {}, loaded: false, loading: false, openAssump: false,
+    tab: 'overview', cash: null, cashErr: null, opd: null
   };
+  var TABS = [['overview', 'Overview'], ['cash', 'Cash'], ['orders', 'Orders'], ['stores', 'Stores & payments'], ['expenses', 'Expenses'], ['prices', 'Store prices'], ['settings', 'Settings']];
+  var RANGED = { overview: 1, cash: 1, orders: 1, stores: 1, expenses: 1 };
+  try { var savedTab = localStorage.getItem('fn_tab'); if (savedTab && TABS.some(function (t) { return t[0] === savedTab; })) S.tab = savedTab; } catch (e) { /* ignore */ }
 
   // ---------- helpers ----------
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
@@ -231,8 +238,14 @@
     S.loading = true;
     await Promise.all([loadSettings().catch(function () { }), loadSellers().catch(function () { })]);
     S.loaded = true; render();
-    await Promise.all([loadMoney(), loadEntries(), loadPrices()]);
+    await Promise.all([loadMoney(), loadEntries(), loadPrices(), loadCash()]);
     S.loading = false; render();
+  }
+  // Cash position now (fin_cash_position): what is still in PayFast and the reserve to keep.
+  async function loadCash() {
+    S.cashErr = null;
+    try { S.cash = o(await rpc('fin_cash_position', { p_orders_per_day: S.opd })); }
+    catch (e) { S.cashErr = friendly(e); }
   }
   async function reloadMoney() { S.loading = true; render(); await Promise.all([loadMoney(), loadEntries()]); S.loading = false; render(); }
 
@@ -261,9 +274,9 @@
       { key: 'payouts', label: 'Owed to stores', amount: num(t.owed_to_stores), sign: -1, est: owedEst > 0, note: owedEst > 0 ? money(owedEst) + ' estimated with the default mark-up (no store price set)' : 'Store price per product' }
     ];
     if (counted) {
-      rows.push({ key: 'rider', label: 'Rider pay (external riders)', amount: num(t.rider_cost), sign: -1, note: 'Only orders paid while “External riders” was on.' });
-      if (num(t.rider_pay) - num(t.rider_cost) > 0.005) rows.push({ key: 'rider_staff', label: 'Rider pay — not counted (staff riders)', amount: num(t.rider_pay) - num(t.rider_cost), info: true, note: 'Orders paid while “External riders” was off.' });
-    } else rows.push({ key: 'rider', label: 'Rider pay — not counted (riders are staff)', amount: num(t.rider_pay), info: true, note: 'Record wages and fuel under Expenses. Switch “External riders” on in Assumptions when riders are paid per delivery.' });
+      if (num(t.rider_cost)) rows.push({ key: 'rider', label: 'Rider pay (external riders)', amount: num(t.rider_cost), sign: -1, note: 'Only orders paid while “External riders” was on.' });
+      if (num(t.rider_pay) - num(t.rider_cost) > 0.005) rows.push({ key: 'rider_staff', label: 'Rider pay — not taken off here', amount: num(t.rider_pay) - num(t.rider_cost), info: true, note: 'Founder riders (shown below the profit) and orders paid while “External riders” was off.' });
+    } else if (num(t.rider_pay)) rows.push({ key: 'rider', label: 'Rider pay — not taken off here', amount: num(t.rider_pay), info: true, note: 'Founder riders (shown below the profit) and orders paid while “External riders” was off.' });
     if (num(t.tips_to_rider)) rows.push({ key: 'tips', label: 'Tips passed to riders', amount: num(t.tips_to_rider), sign: -1 });
     rows.push(
       { key: 'fees', label: 'PayFast fees', amount: num(t.payfast_fees), sign: -1, est: feesEst > 0, note: feesEst > 0 ? money(feesEst) + ' of this is estimated from the fee rates' : 'as reported by PayFast' },
@@ -272,9 +285,14 @@
       { key: 'gp', label: 'Umzila gross profit', amount: num(t.umzila_gross_profit), total: true,
         note: 'Mark-up ' + money(t.umzila_commission) + ' · delivery & priority ' + money(t.umzila_delivery_income) + ' · own stores margin ' + money(t.umzila_house_margin) + (num(t.discounts_umzila) ? ' · Umzila codes −' + money(t.discounts_umzila) : '') },
       { key: 'income', label: 'Other income', amount: num(amountOf(t.other_income)), sign: 1, items: oiItems },
-      { key: 'expenses', label: 'Expenses', amount: num(amountOf(t.expenses)), sign: -1, items: exItems, note: 'Monthly costs count once for every month the period touches.' },
-      { key: 'net', label: 'Net profit / loss', amount: num(t.net_profit), total: true, big: true }
+      { key: 'expenses', label: 'Expenses', amount: num(amountOf(t.expenses)), sign: -1, items: exItems, note: 'Monthly costs count once for every month the period touches.' }
     );
+    if (num(t.payout_fees)) rows.push({ key: 'payout', label: 'PayFast payout fees', amount: num(t.payout_fees), sign: -1, est: true,
+      note: num(t.payouts_estimated) + ' payout' + (num(t.payouts_estimated) === 1 ? '' : 's') + ' × ' + money(S.settings.payfast_payout_fee) + ' (one every ' + num(S.settings.payfast_payout_every_days) + ' days). Type real ones under Expenses → “PayFast payout fee” to replace this estimate.' });
+    rows.push({ key: 'net', label: 'Profit', amount: num(t.net_profit), total: true, big: true, note: num(t.founder_pay) ? 'Founder rider pay still counted as Umzila’s money' : '' });
+    if (num(t.founder_pay)) rows.push(
+      { key: 'founder', label: 'Founder rider pay', amount: num(t.founder_pay), sign: -1, note: 'What the founders earned delivering. Theirs to take or put back in.' },
+      { key: 'after', label: 'Profit after founder pay', amount: num(t.net_after_founder), total: true, big: true });
     return rows;
   }
   // Dev self-check: the P&L rows must add up to the totals the server returned.
@@ -339,9 +357,74 @@
     if (S.summaryErr && S.linesErr && missingFn({ message: S.summaryErr })) {
       h += '<div class="fn-warn">' + esc(S.summaryErr) + ' The rest of the admin portal keeps working.</div>';
     }
-    h += plCard() + insightsCard() + methodCard() + storeCard() + timeCard() + deliveryCard() + ordersCard() + entriesCard() + pricesCard() + assumptionsCard();
-    mount.innerHTML = h;
+    var tab = S.tab;
+    var body = tab === 'overview' ? heroCard() + plCard() + insightsCard() + timeCard()
+      : tab === 'cash' ? cashCard() + positionCard()
+      : tab === 'orders' ? ordersCard()
+      : tab === 'stores' ? storeCard() + methodCard() + deliveryCard()
+      : tab === 'expenses' ? entriesCard()
+      : tab === 'prices' ? pricesCard() + cogsCard()
+      : assumptionsCard();
+    mount.innerHTML = tabsBar() + (RANGED[tab] ? h : '') + '<div class="fn-body">' + body + '</div>';
     drawChart();
+  }
+  function tabsBar() {
+    return '<nav class="fn-tabs" role="tablist" aria-label="Finances">' + TABS.map(function (t) {
+      return '<button type="button" role="tab" class="fn-tab' + (S.tab === t[0] ? ' on' : '') + '" aria-selected="' + (S.tab === t[0]) + '" data-act="tab" data-t="' + t[0] + '">' + t[1] + '</button>';
+    }).join('') + '</nav>';
+  }
+  // Three headline numbers for the period (all from fin_summary totals).
+  function heroCard() {
+    if (!S.summary) return S.summaryErr ? '' : '<div class="fn-hero"><div class="fn-stat"><span>Loading…</span></div></div>';
+    var t = T(), s = S.summary, founder = num(t.founder_pay);
+    function stat(label, v, sub, cls) { return '<div class="fn-stat ' + (cls || '') + '"><span>' + esc(label) + '</span><b>' + money(v) + '</b><small>' + sub + '</small></div>'; }
+    return '<div class="fn-hero">' +
+      stat('Money in', t.gross, num(s.orders) + ' paid order' + (num(s.orders) === 1 ? '' : 's')) +
+      stat('Profit', t.net_profit, founder ? 'incl. ' + money(founder) + ' founder rider pay' : 'after every cost', num(t.net_profit) >= 0 ? 'pos' : 'neg') +
+      (founder ? stat('Profit after founder pay', t.net_after_founder, 'if the founders take their delivery pay', num(t.net_after_founder) >= 0 ? 'pos' : 'neg')
+               : stat('Reaches your bank', o(t.cash).to_bank, 'PayFast money after fees and payout fees')) +
+      '</div>';
+  }
+  // Money moved in the period: where every rand went (fin_summary totals.cash).
+  function cashCard() {
+    var h = '<div class="fn-card"><div class="fn-h"><h3>Money moved</h3><span class="fn-muted">' + esc(rangeLabel()) + '</span></div>';
+    if (S.summaryErr) return h + '<div class="fn-warn">' + esc(S.summaryErr) + '</div></div>';
+    if (!S.summary) return h + '<p class="fn-muted">Loading…</p></div>';
+    var c = o(T().cash);
+    var flow = [
+      ['Paid through PayFast', c.payfast_gross, 1],
+      ['PayFast fees', c.payfast_fees, -1],
+      ['Payout fees' + (has(c.payouts) && c.payouts !== null ? ' (≈ ' + num(c.payouts) + ' × ' + money(S.settings.payfast_payout_fee) + ')' : ''), c.payout_fees, -1]
+    ];
+    h += '<div class="fn-flow">' + flow.map(function (f) { return '<div class="fn-fr"><span>' + esc(f[0]) + '</span><b>' + (f[2] < 0 ? '− ' : '') + money(f[1]) + '</b></div>'; }).join('') +
+      '<div class="fn-fr tot"><span>Reaches your bank</span><b>' + money(c.to_bank) + '</b></div>' +
+      '<div class="fn-fr"><span>Cash, card machine &amp; EFT (already with you)</span><b>' + money(c.cash_in_hand) + '</b></div></div>';
+    h += '<h4>Paid out</h4><div class="fn-flow">' +
+      '<div class="fn-fr"><span>To stores (paid straight away)</span><b>' + money(c.paid_to_stores) + '</b></div>' +
+      '<div class="fn-fr"><span>To riders' + (num(c.founder_pay) ? ' (incl. ' + money(c.founder_pay) + ' founder pay)' : '') + '</span><b>' + money(c.paid_to_riders) + '</b></div>' +
+      (num(c.own_stock) ? '<div class="fn-fr"><span>Our own stock (drinks)</span><b>' + money(c.own_stock) + '</b></div>' : '') +
+      (num(c.refunds) ? '<div class="fn-fr"><span>Refunds</span><b>' + money(c.refunds) + '</b></div>' : '') + '</div>';
+    return h + '<p class="fn-help">PayFast keeps its fee on every payment and charges a flat ' + money(S.settings.payfast_payout_fee) + ' each time it pays your bank, whatever the amount.</p></div>';
+  }
+  // Cash position now + reserve (fin_cash_position). Not tied to the period above.
+  function positionCard() {
+    var h = '<div class="fn-card"><div class="fn-h"><h3>Cash reserve</h3><span class="fn-muted">right now</span></div>';
+    if (S.cashErr) return h + '<div class="fn-warn">' + esc(S.cashErr) + '</div></div>';
+    if (!S.cash) return h + '<p class="fn-muted">Loading…</p></div>';
+    var c = S.cash, st = o(c.settings), pc = o(c.pace), w = o(c.waiting), p = o(c.plan);
+    h += '<div class="fn-hero two">' +
+      '<div class="fn-stat"><span>Still in PayFast or on the way</span><b>' + money(w.amount) + '</b><small>' + num(w.orders) + ' PayFast order' + (num(w.orders) === 1 ? '' : 's') + ' since ' + esc(fmtShort(w.since)) + ' (worst case)</small></div>' +
+      '<div class="fn-stat"><span>Days until money reaches your bank</span><b class="fn-plain">up to ' + num(st.wait_days) + '</b><small>payout every ' + num(st.payout_every_days) + ' days + ' + num(st.bank_days) + ' days for PayFast to release and pay it</small></div></div>';
+    h += '<div class="fn-plan"><label for="fnOpd">Plan for</label><input type="number" inputmode="decimal" min="1" max="1000" step="1" id="fnOpd" value="' + esc(p.orders_per_day) + '"><span>orders a day</span>' +
+      '<button type="button" class="fn-btn sm" data-act="opd">Work it out</button></div>';
+    h += '<div class="fn-flow">' +
+      '<div class="fn-fr"><span>Paid to stores each day</span><b>' + money(p.stores_per_day) + '</b></div>' +
+      '<div class="fn-fr"><span>Paid to riders each day</span><b>' + money(p.riders_per_day) + '</b></div>' +
+      '<div class="fn-fr tot"><span>Keep in the bank — riders paid straight away</span><b>' + money(p.reserve_riders_instant) + '</b></div>' +
+      '<div class="fn-fr"><span>Keep in the bank — riders paid weekly</span><b>' + money(p.reserve_riders_weekly) + '</b></div>' +
+      '<div class="fn-fr"><span>Payout fees a month</span><b>' + money(p.payout_fees_month) + '</b></div></div>';
+    return h + '<p class="fn-help">Based on the last ' + num(pc.days) + ' days: ' + num(pc.orders) + ' orders, ' + pct(pc.payfast_share) + ' paid through PayFast, average ' + money(pc.avg_payfast_order) +
+      ' (stores ' + money(pc.store_per_order) + ', rider ' + money(pc.rider_per_order) + ' per order). Cash orders pay for themselves. Change the payout timing in Settings.</p></div>';
   }
   function rangeBar() {
     var rg = S.range, t = sastDate();
@@ -356,12 +439,11 @@
     return h;
   }
   function plCard() {
-    var h = '<div class="fn-card"><div class="fn-h"><h3>Profit &amp; loss</h3><span class="fn-muted">South African time · paid orders only</span></div>';
+    var h = '<div class="fn-card"><div class="fn-h"><h3>Profit &amp; loss</h3><span class="fn-muted">paid orders · SA time</span></div>';
     if (S.summaryErr) return h + '<div class="fn-warn">' + esc(S.summaryErr) + '</div></div>';
     if (!S.summary) return h + '<p class="fn-muted">Loading…</p></div>';
-    var s = S.summary, t = T(), net = num(t.net_profit);
-    h += '<div class="fn-net ' + (net >= 0 ? 'pos' : 'neg') + '"><span>' + (net >= 0 ? 'Net profit' : 'Net loss') + '</span><b>' + money(net) + '</b><small>' + num(s.orders) + ' paid orders' +
-      (num(s.excluded_orders) ? ' · <a href="#" data-act="filter" data-f="tests">' + num(s.excluded_orders) + ' test order' + (num(s.excluded_orders) === 1 ? '' : 's') + (s.include_excluded ? ' included' : ' hidden') + '</a>' : '') + '</small></div>';
+    var s = S.summary;
+    if (num(s.excluded_orders)) h += '<p class="fn-muted" style="margin:0 0 6px"><a href="#" class="fn-link" data-act="filter" data-f="tests">' + num(s.excluded_orders) + ' test order' + (num(s.excluded_orders) === 1 ? '' : 's') + (s.include_excluded ? ' included' : ' hidden') + '</a></p>';
     h += '<div class="fn-wf">' + plRows().map(function (r) {
       var cls = 'fn-wfr' + (r.total ? ' tot' : '') + (r.big ? ' big' : '') + (r.info ? ' info' : '');
       var amt = r.total ? money(r.amount) : r.info ? money(r.amount) : (r.sign < 0 ? '− ' : '+ ') + money(Math.abs(r.amount));
@@ -371,7 +453,7 @@
       return '<div class="' + cls + '"' + (clickable ? ' data-act="filter" data-f="' + (r.key === 'gross' ? '' : r.key) + '" role="button" tabindex="0" title="Show these orders"' : '') + '><div class="fn-wfl"><span>' + esc(r.label) + (r.est ? ' <span class="fn-pill warn">≈</span>' : '') + '</span>' + sub + '</div><b>' + (r.est ? '≈ ' : '') + amt + '</b></div>';
     }).join('') + '</div>';
     var es = num(s.estimated_share);
-    if (es > 0) h += '<p class="fn-help">≈ ' + pct(es) + ' of the costs (fees, store payouts, counted rider pay) are estimates. <a href="#" data-act="filter" data-f="est">See which orders</a> · fill in store prices below to make them exact.</p>';
+    if (es > 0) h += '<p class="fn-help">≈ ' + pct(es) + ' of the costs (fees, store payouts, counted rider pay) are estimates. <a href="#" data-act="filter" data-f="est">See which orders</a> · fill in Store prices to make them exact.</p>';
     return h + '</div>';
   }
   function insightsCard() {
@@ -451,7 +533,7 @@
       kv('Delivery fees charged', money(cust)) + kv('Priority fees', money(pri)) + kv('Tips' + (S.settings.tips_go_to === 'rider' ? ' (to riders)' : ''), money(tips)) +
       kv('Umzila delivery & priority income', money(t.umzila_delivery_income)) +
       kv('Rider pay (route payouts)' + (counted ? '' : ' — not counted'), money(rider)) + (counted ? kv('Delivery after rider pay', money(num(t.umzila_delivery_income) - num(t.rider_cost))) : '') + '</div>';
-    return h + '<p class="fn-help">All delivery and priority money is Umzila’s' + (S.settings.tips_go_to === 'rider' ? '; tips go to the rider' : ', and so are tips') + '. Riders are paid as staff, so rider pay is shown for comparison and only counts as a cost when “Count rider pay as a cost” is on in Assumptions.</p></div>';
+    return h + '<p class="fn-help">All delivery and priority money is Umzila’s' + (S.settings.tips_go_to === 'rider' ? '; tips go to the rider' : ', and so are tips') + '. Rider pay counts as a cost only for outside riders while “External riders” is on (Settings); founder rider pay is shown under the profit on Overview.</p></div>';
   }
   function kv(k, v) { return '<div class="fn-kv"><span>' + esc(k) + '</span><b>' + v + '</b></div>'; }
   function ordersCard() {
@@ -519,10 +601,13 @@
 
   function assumptionsCard() {
     var st = S.settings, row = S.settingsRow;
-    var h = '<div class="fn-card" id="fnAssump"><details class="fn-details"' + (S.openAssump ? ' open' : '') + ' data-act="assump"><summary><h3 style="display:inline">Assumptions</h3> <span class="fn-muted">' + (row && row.updated_at ? 'last changed ' + esc(fmtWhen(row.updated_at)) : 'not saved yet — defaults') + '</span></summary>';
+    var h = '<div class="fn-card" id="fnAssump"><div class="fn-h"><h3>Assumptions</h3><span class="fn-muted">' + (row && row.updated_at ? 'last changed ' + esc(fmtWhen(row.updated_at)) : 'not saved yet — defaults') + '</span></div>';
     if (S.settingsErr) h += '<div class="fn-warn">Couldn’t load the finance settings: ' + esc(S.settingsErr) + '</div>';
     h += msg('assump') + '<div class="fn-grid">' +
-      '<div class="fn-field"><label for="fnMarkup">Default mark-up % (products without a store price)</label><input type="number" inputmode="decimal" id="fnMarkup" min="0" max="100" step="0.1" value="' + esc(st.default_markup_percent) + '"><div class="fn-help">Store owed = price ÷ (1 + mark-up). 9 % → R137 plate owes the store ≈ R125.69. Lines using this are marked ≈.</div></div>' +
+      '<div class="fn-field"><label for="fnMarkup">Default mark-up % (products without a store price)</label><input type="number" inputmode="decimal" id="fnMarkup" min="0" max="100" step="0.1" value="' + esc(st.default_markup_percent) + '"><div class="fn-help">Store owed = price ÷ (1 + mark-up). 12 % → R137 plate owes the store ≈ R122.32. Lines using this are marked ≈.</div></div>' +
+      '<div class="fn-field"><label for="fnPayoutEvery">PayFast pays my bank every … days</label><input type="number" inputmode="numeric" id="fnPayoutEvery" min="1" max="31" step="1" value="' + esc(st.payfast_payout_every_days) + '"><div class="fn-help">Match your PayFast payout setting (e.g. 3, 7 or 30). Used for payout fees and the cash reserve.</div></div>' +
+      '<div class="fn-field"><label for="fnPayoutFee">PayFast payout fee (R per payout)</label><input type="number" inputmode="decimal" id="fnPayoutFee" min="0" max="100" step="0.5" value="' + esc(st.payfast_payout_fee) + '"><div class="fn-help">Flat fee each time PayFast pays your bank, whatever the amount.</div></div>' +
+      '<div class="fn-field"><label for="fnBankDays">Extra days until it reaches the bank (worst case)</label><input type="number" inputmode="numeric" id="fnBankDays" min="0" max="15" step="1" value="' + esc(st.payfast_bank_days) + '"><div class="fn-help">Fees released after 2 days + payout takes 2 days + 1 spare = 5.</div></div>' +
       '<div class="fn-field"><label class="fn-check"><input type="checkbox" id="fnRiderCost"' + (st.count_rider_pay_as_cost ? ' checked' : '') + '> External riders — take rider pay off profit</label><div class="fn-help">On: every order paid <b>from the moment you save</b> has its rider pay taken off Umzila’s profit (riders paid per delivery). Off: from then on it isn’t. Founder riders (admin → Riders) never count as a cost. Every rider, staff too, is paid the split below. Earlier orders never change.' + riderPeriods(st.rider_pay_cost_periods) + '</div></div>' +
       '<div class="fn-field"><label for="fnRiderShare">External riders get this % of the delivery fee</label><input type="number" inputmode="decimal" id="fnRiderShare" min="50" max="100" step="0.5" value="' + esc(st.rider_delivery_share_percent) + '"><div class="fn-help">Umzila keeps the rest. Free delivery: the rider still gets this % of the normal fee (Umzila pays it).</div></div>' +
       '<div class="fn-field"><label for="fnRiderPrio">External riders get this much of a priority fee (R)</label><input type="number" inputmode="decimal" id="fnRiderPrio" min="0" max="100" step="0.5" value="' + esc(st.rider_priority_share) + '"><div class="fn-help">Umzila keeps the rest of the priority fee.</div></div>' +
@@ -546,7 +631,14 @@
       }).join('') + '</tbody></table></div><div class="fn-help">Fee = max(minimum, amount × % + fixed) × (1 + VAT ' + esc(num(st.vat_percent) || 15) + ' %) when VAT is ticked. Cash and manual EFT are never charged a fee. Apple, Google and Samsung Pay are charged like cards.</div>' +
       '<div class="fn-actions"><button type="button" class="fn-btn primary" data-act="fees-save">Save fee rates</button><button type="button" class="fn-btn" data-act="fees-reset">Reset to PayFast defaults</button></div>';
 
-    h += '<h4>Our own stock — cost of goods <span class="fn-muted">(Umzila Drinks + our own stores)</span></h4>' + msg('cogs');
+    h += '<h4>Categories</h4>' + msg('cats') + '<div class="fn-grid">' +
+      '<div class="fn-field"><label for="fnExpCats">Expense categories (one per line)</label><textarea id="fnExpCats" rows="6">' + esc(st.expense_categories.join('\n')) + '</textarea></div>' +
+      '<div class="fn-field"><label for="fnIncCats">Income categories (one per line)</label><textarea id="fnIncCats" rows="6">' + esc(st.income_categories.join('\n')) + '</textarea></div>' +
+      '</div><div class="fn-actions"><button type="button" class="fn-btn primary" data-act="cats-save">Save categories</button></div>';
+    return h + '</div>';
+  }
+  function cogsCard() {
+    var h = '<div class="fn-card" id="fnCogsCard"><div class="fn-h"><h3>Our own stock — cost</h3><span class="fn-muted">Umzila Drinks + our own stores</span></div>' + msg('cogs');
     if (S.pricesErr) h += '<div class="fn-warn">' + esc(S.pricesErr) + '</div>';
     else if (!S.house) h += '<p class="fn-muted">Loading…</p>';
     else if (!S.house.length) h += '<p class="fn-muted">No house products found.</p>';
@@ -555,12 +647,7 @@
       return '<div class="fn-item fn-price"><div class="fn-grow"><b>' + esc(p.name) + '</b><div class="fn-sub">' + esc(p.shop_name || '') + ' · sells at ' + money(p.sell_price) + (has(c) ? ' · Umzila keeps ' + money(num(p.sell_price) - num(c)) + ' a unit' : ' · <span class="fn-pill warn">cost missing</span>' + (p.own_store && has(p.estimated_store_price) ? ' ≈ ' + money(p.estimated_store_price) + ' used' : '')) + '</div></div>' +
         '<div class="fn-pin"><label class="fn-sr" for="fnCogs' + esc(p.product_id) + '">Cost</label><span>R</span><input type="number" inputmode="decimal" min="0" step="0.01" id="fnCogs' + esc(p.product_id) + '" data-cogs="' + esc(p.product_id) + '" data-was="' + (has(c) ? esc(num(c).toFixed(2)) : '') + '" value="' + (has(c) ? esc(num(c).toFixed(2)) : '') + '"></div></div>';
     }).join('') + '</div><div class="fn-actions"><button type="button" class="fn-btn primary" data-act="cogs-save">Save costs</button></div>';
-
-    h += '<h4>Categories</h4>' + msg('cats') + '<div class="fn-grid">' +
-      '<div class="fn-field"><label for="fnExpCats">Expense categories (one per line)</label><textarea id="fnExpCats" rows="6">' + esc(st.expense_categories.join('\n')) + '</textarea></div>' +
-      '<div class="fn-field"><label for="fnIncCats">Income categories (one per line)</label><textarea id="fnIncCats" rows="6">' + esc(st.income_categories.join('\n')) + '</textarea></div>' +
-      '</div><div class="fn-actions"><button type="button" class="fn-btn primary" data-act="cats-save">Save categories</button></div>';
-    return h + '</details></div>';
+    return h + '</div>';
   }
 
   // ---------- modal ----------
@@ -755,10 +842,14 @@
     var share = Number($('fnRiderShare').value), prio = Number($('fnRiderPrio').value);
     if (!(share >= 50 && share <= 100)) { setMsg('assump', 'The rider’s share of the delivery fee must be 50–100 %.', false); return render(); }
     if (!(prio >= 0 && prio <= 100)) { setMsg('assump', 'The rider’s share of priority must be R0–R100.', false); return render(); }
+    var every = Number($('fnPayoutEvery').value), pfee = Number($('fnPayoutFee').value), bank = Number($('fnBankDays').value);
+    if (!(every >= 1 && every <= 31 && Math.round(every) === every)) { setMsg('assump', 'PayFast payout days must be a whole number from 1 to 31.', false); return render(); }
+    if (!(pfee >= 0 && pfee <= 100)) { setMsg('assump', 'The payout fee must be R0–R100.', false); return render(); }
+    if (!(bank >= 0 && bank <= 15 && Math.round(bank) === bank)) { setMsg('assump', 'Extra bank days must be a whole number from 0 to 15.', false); return render(); }
     var own = Array.prototype.map.call(document.querySelectorAll('#fnAssump [data-own]:checked'), function (i) { return i.dataset.own; });
-    var res = await saveWith(function (v) { v.own_store_ids = own; v.default_markup_percent = Number(mk); v.count_rider_pay_as_cost = rider; v.rider_delivery_share_percent = share; v.rider_priority_share = prio; v.seller_codes_funded_by = sc; v.manual_discount_funded_by = md; v.tips_go_to = tp; });
+    var res = await saveWith(function (v) { v.own_store_ids = own; v.default_markup_percent = Number(mk); v.count_rider_pay_as_cost = rider; v.rider_delivery_share_percent = share; v.rider_priority_share = prio; v.seller_codes_funded_by = sc; v.manual_discount_funded_by = md; v.tips_go_to = tp; v.payfast_payout_every_days = every; v.payfast_payout_fee = pfee; v.payfast_bank_days = bank; });
     setMsg('assump', res.ok ? 'Saved. Figures updated.' : res.error, res.ok); S.openAssump = true;
-    if (res.ok) { await Promise.all([reloadMoney(), loadPrices()]); render(); } else render();
+    if (res.ok) { await Promise.all([reloadMoney(), loadPrices(), loadCash()]); render(); } else render();
   }
   async function saveFees(reset) {
     var rates = {};
@@ -779,13 +870,13 @@
   }
   async function saveCogs() {
     var map = {}, bad = null;
-    document.querySelectorAll('#fnAssump [data-cogs]').forEach(function (i) {
+    document.querySelectorAll('#fnCogsCard [data-cogs]').forEach(function (i) {
       var s = i.value.trim(); if (s === '') return;
       if (!/^\d+(\.\d{1,2})?$/.test(s)) bad = 'Costs must be amounts in rand, e.g. 15 or 18.50.'; else map[i.dataset.cogs] = Number(s);
     });
     if (bad) { setMsg('cogs', bad, false); S.openAssump = true; return render(); }
     var changed = [];
-    document.querySelectorAll('#fnAssump [data-cogs]').forEach(function (i) { var now = i.value.trim(), was = i.dataset.was || ''; if ((now === '' ? '' : Number(now).toFixed(2)) !== was) changed.push(i.dataset.cogs); });
+    document.querySelectorAll('#fnCogsCard [data-cogs]').forEach(function (i) { var now = i.value.trim(), was = i.dataset.was || ''; if ((now === '' ? '' : Number(now).toFixed(2)) !== was) changed.push(i.dataset.cogs); });
     if (!changed.length) { setMsg('cogs', 'Nothing changed.', true); S.openAssump = true; return render(); }
     var done = 0, err = null;
     for (var i = 0; i < changed.length && !err; i++) {
@@ -861,8 +952,27 @@
   }
 
   // ---------- events ----------
+  // Scroll the admin's own scroller (<main>) to the top of Finances; never the page itself.
+  function toTop() {
+    var sec = $('section-finances'), main = sec && sec.closest('main');
+    if (!main) return;
+    var top = sec.getBoundingClientRect().top - main.getBoundingClientRect().top + main.scrollTop;
+    if (main.scrollTop > top) main.scrollTop = top;
+    if (document.scrollingElement && document.scrollingElement.scrollTop) document.scrollingElement.scrollTop = 0;
+  }
+  // The admin layout never scrolls as a whole (.app and <body> are overflow:hidden; only <main> scrolls).
+  // If anything nudges them (a focus, a long table on a phone), put them back so the header and menu stay.
+  function lockLayout() {
+    document.addEventListener('scroll', function (e) {
+      var sec = $('section-finances'); if (!sec || sec.style.display === 'none') return;
+      var t = e.target;
+      if (t === document || t === document.documentElement || t === document.body) { if (window.scrollY) window.scrollTo(0, 0); }
+      else if (t && t.classList && t.classList.contains('app') && t.scrollTop) t.scrollTop = 0;
+    }, true);
+  }
   function wire() {
     var root = $('section-finances'); if (!root || root.dataset.wired) return; root.dataset.wired = '1';
+    lockLayout();
     root.addEventListener('click', function (e) {
       var b = e.target.closest('[data-act]'); if (!b || b.disabled || b.type === 'checkbox' || b.tagName === 'DETAILS') return;
       if (b.tagName === 'A') e.preventDefault();
@@ -882,7 +992,11 @@
       else if (a === 'reload') run(loadAll());
       else if (a === 'csv') exportCsv();
       else if (a === 'gran') { S.gran = b.dataset.g; render(); }
-      else if (a === 'filter') { S.filter = b.dataset.f || null; S.shown = PAGE; render(); if (S.filter) { var oc = $('fnOrders'); if (oc) oc.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }
+      else if (a === 'tab') { S.tab = b.dataset.t; try { localStorage.setItem('fn_tab', S.tab); } catch (er) { /* ignore */ } render(); toTop(); }
+      else if (a === 'opd') { var v = Number(($('fnOpd') || {}).value); if (!(v >= 1 && v <= 1000)) { toast('Enter 1–1000 orders a day.'); return; } S.opd = v; run(loadCash().then(render)); }
+      // filters open the Orders tab. Never scrollIntoView here: admin.html locks <body> (overflow:hidden) and
+      // scrollIntoView also scrolls those locked ancestors, pushing the whole admin page up off the screen.
+      else if (a === 'filter') { S.filter = b.dataset.f || null; S.shown = PAGE; if (S.filter) S.tab = 'orders'; render(); toTop(); }
       else if (a === 'more') { S.shown += PAGE; render(); }
       else if (a === 'order') { if (e.target.closest('.fn-switch')) return; openOrder(b.dataset.id); }
       else if (a === 'entry-new') entryForm(null, b.dataset.kind, b.dataset.rec);
@@ -897,6 +1011,7 @@
       else if (a === 'price-save') run(savePrice(b));
     });
     root.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && e.target.id === 'fnOpd') { e.preventDefault(); var ob = root.querySelector('[data-act="opd"]'); if (ob) ob.click(); return; }
       if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[role="button"][data-act]')) { e.preventDefault(); e.target.click(); }
     });
     root.addEventListener('change', function (e) {
@@ -914,7 +1029,7 @@
       qT = setTimeout(function () {
         if (t.id === 'fnQ') S.q = t.value; else S.priceQ = t.value;
         var id = t.id, pos = t.selectionStart; S.shown = PAGE; render();
-        var n = $(id); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (er) { /* ignore */ } }
+        var n = $(id); if (n) { try { n.focus({ preventScroll: true }); n.setSelectionRange(pos, pos); } catch (er) { /* ignore */ } }
       }, 250);
     });
   }
@@ -932,7 +1047,7 @@
       mount.innerHTML = '<div class="fn-dash-h"><span>💰 Money — this month</span><a href="#" data-fin-open="1">Finances →</a></div><div class="fn-dash">' +
         card('Order value (incl. delivery)', money(tt.gross), 'what customers paid') +
         card('Umzila gross profit', money(tt.umzila_gross_profit), 'after stores, fees, own stock cost', num(tt.umzila_gross_profit) >= 0 ? 'pos' : 'neg') +
-        card('Net after costs', money(net), 'after expenses, plus other income', net >= 0 ? 'pos' : 'neg') +
+        card('Profit', money(net), num(tt.founder_pay) ? esc(money(tt.net_after_founder) + ' after founder rider pay') : 'after expenses and payout fees', net >= 0 ? 'pos' : 'neg') +
         card('Paid orders', String(num(s.orders)), num(s.excluded_orders) ? esc(num(s.excluded_orders) + ' test hidden') : 'test orders excluded') + '</div>';
     }
     if (!res[1].e) drawDashCharts(list(o(res[1].d).by_day));
@@ -1043,6 +1158,44 @@
       R + '.fn-switch span:before{content:"";position:absolute;width:18px;height:18px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.15s}',
       R + '.fn-switch input:checked+span{background:#d97706}' + R + '.fn-switch input:checked+span:before{transform:translateX(18px)}',
       R + '.fn-switch input:focus-visible+span{outline:2px solid #2563eb;outline-offset:2px}',
+      // 2026-11-28 redesign: calm, checkout-like (warm paper, ink, navy accent, hairlines)
+      '#section-finances{--fnb:#0a2f66;--fink:#16181d;--fmut:#6d6a63;--fline:#e9e6df;--fpaper:#faf9f6;--ftint:#eef2f8;--fok:#15803d;--fbad:#b91c1c;color:var(--fink)}',
+      R + '.fn-tabs{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;border-bottom:1px solid var(--fline);margin:0 0 14px}',
+      R + '.fn-tabs::-webkit-scrollbar{display:none}',
+      R + '.fn-tab{flex:0 0 auto;border:0;background:none;font:inherit;font-size:14px;font-weight:600;color:var(--fmut);padding:12px 14px;border-bottom:2px solid transparent;margin-bottom:-1px;cursor:pointer;white-space:nowrap}',
+      R + '.fn-tab:hover{color:var(--fink)}' + R + '.fn-tab.on{color:var(--fink);border-bottom-color:var(--fink)}',
+      R + '.fn-range{position:static;background:none;border:0;padding:0;margin:0 0 14px}',
+      R + '.fn-chip{border-color:var(--fline);font-weight:600;min-height:36px;padding:7px 13px}',
+      R + '.fn-chip.on{background:var(--fink);border-color:var(--fink)}',
+      R + '.fn-card{border:1px solid var(--fline);border-radius:16px;padding:18px;margin-bottom:14px;box-shadow:none}',
+      R + '.fn-h h3,' + R + 'summary h3{font-size:15px;font-weight:700;text-transform:none;letter-spacing:-.01em;color:var(--fink)}',
+      R + 'h4{font-size:13px;font-weight:700;color:var(--fmut);margin:18px 0 4px}',
+      R + '.fn-hero{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:14px}',
+      R + '.fn-hero.two{grid-template-columns:repeat(2,minmax(0,1fr))}',
+      R + '.fn-stat{background:#fff;border:1px solid var(--fline);border-radius:16px;padding:16px 18px;display:flex;flex-direction:column;gap:4px;min-width:0}',
+      R + '.fn-card .fn-stat{background:var(--fpaper)}',
+      R + '.fn-stat span{font-size:12.5px;font-weight:600;color:var(--fmut)}',
+      R + '.fn-stat b{font-size:26px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums;line-height:1.15}',
+      R + '.fn-stat b.fn-plain{font-size:22px}' + R + '.fn-stat small{font-size:12px;color:var(--fmut);line-height:1.35}',
+      R + '.fn-stat.pos b{color:var(--fok)}' + R + '.fn-stat.neg b{color:var(--fbad)}',
+      R + '.fn-wfr{padding:11px 2px;border-bottom:1px solid var(--fline);font-size:14px}',
+      R + '.fn-wfr.tot{background:none;border-top:0;font-weight:700}',
+      R + '.fn-wfr.big{font-size:16px}' + R + '.fn-wfr.big b{font-size:17px}',
+      R + '.fn-wfr.info{font-style:normal;color:var(--fmut)}' + R + '.fn-wfr.info b{font-weight:500}',
+      R + '.fn-flow{display:flex;flex-direction:column}',
+      R + '.fn-fr{display:flex;justify-content:space-between;gap:12px;padding:11px 2px;border-bottom:1px solid var(--fline);font-size:14px}',
+      R + '.fn-fr b{font-variant-numeric:tabular-nums;white-space:nowrap}' + R + '.fn-fr span{color:var(--fmut)}',
+      R + '.fn-fr.tot span,' + R + '.fn-fr.tot b{color:var(--fink);font-weight:700}' + R + '.fn-fr.tot b{font-size:16px}',
+      R + '.fn-plan{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:14px 0 4px;font-size:14px;color:var(--fmut)}',
+      R + '.fn-plan input{width:84px;padding:9px 10px;border:1px solid var(--fline);border-radius:10px;font:inherit;font-size:16px;color:var(--fink)}',
+      R + '.fn-btn{border-color:var(--fline);font-weight:600;border-radius:10px}',
+      R + '.fn-btn.primary{background:var(--fink);border-color:var(--fink)}',
+      R + '.fn-help{color:var(--fmut)}' + R + '.fn-muted{color:var(--fmut)}',
+      R + '.fn-item{background:var(--fpaper);border-color:var(--fline)}',
+      R + '.fn-table th{color:var(--fmut)}' + R + '.fn-table th,' + R + '.fn-table td{border-bottom-color:var(--fline)}',
+      R + '.fn-in{border-radius:12px}' + R + '.fn-in.info{background:var(--ftint);color:#1e3a8a}',
+      R + '.fn-body{min-width:0}',
+      '@media (max-width:760px){' + R + '.fn-hero{grid-template-columns:1fr}' + R + '.fn-hero.two{grid-template-columns:1fr}' + R + '.fn-stat b{font-size:24px}' + R + '.fn-card{padding:14px}}',
       // phones: every table turns into stacked cards (real classes, no inline grids)
       '@media (max-width:600px){' +
         R + '.fn-table thead{display:none}' + R + '.fn-table,' + R + '.fn-table tbody,' + R + '.fn-table tfoot,' + R + '.fn-table tr,' + R + '.fn-table td{display:block;width:100%;box-sizing:border-box}' +
