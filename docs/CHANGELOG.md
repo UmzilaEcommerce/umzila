@@ -4,7 +4,18 @@ Dated log of drastic/significant changes — bug fixes touching core flows (chec
 
 ---
 
-## 2026-11-28 (late) — Staff riders always show as paid; drivers RLS hole closed
+## 2026-11-28 (evening) — Staff deliver as riders; founder pay stays in profit
+
+- **Reported:** the founder wants staff paid per delivery like any rider, so they can see what each trip earns. An admin marks it paid. Because both are co-founders, their pay stays Umzila's money in Finances.
+- **Changed:** the auto-"paid" trigger and `admin_rider_set_staff_paid` are removed. `drivers.staff_paid` is renamed `founder_rider` (admin → Riders → "Founder"), and `admin_rider_set_founder` is new.
+  - `fin__rider_pay_is_cost()` excludes founder riders' pay from cost, even with "External riders" on. `fin__order_lines` uses it.
+  - `rider_pay_for_delivery()` now pays the 90% + R7 split for every order paid from `finance.rider_split_from` (now). This no longer depends only on "External riders" periods. `fin_settings_save` keeps that date.
+  - Past orders are unchanged: November net is still R561.95. The earlier staff payouts stay marked paid.
+- See `docs/systems/rider-panel.md` → "Staff and founder riders".
+
+**Files:** `docs/plans/sql/40_founder_riders.sql` (applied), `riders-admin.js`, `finances-admin.js`.
+
+## 2026-11-28 (late) — Staff riders always show as paid; drivers RLS hole closed (superseded by the entry above)
 
 - **Staff riders** (`drivers.staff_paid`, admin → Riders → "Staff (paid by salary)"): the `driver_payouts_staff_paid` BEFORE INSERT trigger marks every payout of a staff rider `paid` (reference "Staff rider — paid by salary") as the trip finishes, so /rider shows "Paid" and admin shows nothing owed. Switching it on also settles anything still owed (`admin_rider_set_staff_paid`). ntandob38 (R232.10, 5 trips) and Siphamandla (R560.29, 14 trips) are set to staff and fully marked paid.
 - **Security:** the RLS policies `drivers_insert_own` / `drivers_update_own` let any signed-in account create its own rider row (default `eligible`) or change its own `eligibility_status`, which got round /rider approval. Both are dropped (no page writes drivers directly), and the column default is now `pending`. `driver-heartbeat.js` sets `eligible` explicitly when it self-registers staff.

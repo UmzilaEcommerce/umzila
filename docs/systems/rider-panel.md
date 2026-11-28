@@ -54,9 +54,13 @@ Every change still goes through the existing functions: `driver-heartbeat`, `res
 - **"On your current trip":** the sum of accepted offers' `payout_amount` on an unfinished route. It's an estimate; the trigger's figure is what's owed.
 - **Paying a rider:** admin → Riders → "Mark R… paid" runs `admin_rider_pay(driver, reference)`. It sets every pending payout to `paid` with `paid_at`, `paid_reference` and `paid_by` (new columns). It records the payment; it doesn't move money. The rider sees it under "Payments to you".
 
-## Staff riders
+## Staff and founder riders (2026-11-28, replaces "staff paid by salary")
 
-`drivers.staff_paid` (admin → Riders → "Staff (paid by salary)"): the trigger `driver_payouts_staff_paid` marks each of their payouts paid on insert, so there is never anything "to be paid" for staff. There are no `drivers` RLS insert/update policies for riders any more: rows come only from rider_apply / admin RPCs / the service role.
+Staff who deliver are paid exactly like any rider. Every order paid from `finance.rider_split_from` (server-kept, set 2026-11-28 14:14 UTC; `fin_settings_save` never changes it) gets the split: 90% of the delivery fee + R7 priority. This applies whether or not "External riders" is on. Orders paid earlier keep the band. Their payouts show "To be paid" on /rider until an admin presses "Mark paid"; nothing is auto-marked paid any more (the `driver_payouts_staff_paid` trigger is gone).
+
+`drivers.founder_rider` (admin → Riders → "Founder" tick, `admin_rider_set_founder`) is set for the two co-founders (ntandob38 and Siphamandla). Their pay is recorded and marked paid as usual, but `fin__rider_pay_is_cost(delivery, ts)` (used by `fin__order_lines` for `rider_cost` / `rider_pay_counted`) never counts it as a cost. That holds even inside an "External riders" period, so it stays in Umzila's profit (they may reinvest it). The founder check is made through the delivery's route driver, so a delivery not yet on a trip counts as a cost while estimated.
+
+There are no `drivers` RLS insert/update policies for riders any more: rows come only from rider_apply / admin RPCs / the service role.
 
 ## "External riders" in Finances (rider pay as a cost, by period)
 
