@@ -4,6 +4,19 @@ Dated log of drastic/significant changes — bug fixes touching core flows (chec
 
 ---
 
+## 2026-12-03 — Plata Special: R100 → R109
+
+**Why:** at R100 (store price R100, so R0 mark-up), the one paid Special order (today, R134.97 incl. R34.97 delivery) left Umzila at about −R3.77: PayFast fee −R7.27 and rider pay −R31.47 (90 % of delivery, external riders counted as a cost). In ~8 days it sold 1 unit, with nothing else in the basket, so it wasn't working as a loss-leader.
+
+**Change (data only):**
+- `products.sale_price` 100 → 109 for "Plata Special: Weekday Lunch Deal" (Isiqalo). The price is still R250 crossed out.
+- The store price stays R100, so Umzila now keeps R9 per Special (about +R5 per Special-only card order after fees and rider pay).
+- Admins can change it in Admin → Manage Products.
+
+**Not changed (founder's call):** the Isiqalo hero banner `hero-isiqalo-kitchen-v3.webp` still has "R100" printed in the image. No scheduled or draft campaigns mention R100.
+
+---
+
 ## 2026-11-28 (late night) — Payout fees only when recorded; real PayFast timing
 
 - **What went wrong:** the previous entry invented a "payout every 7 days" schedule and estimated 4 × R10 payout fees for November. Umzila can't see PayFast payouts, because PayFast notifies payments, not payouts. The founder also requests each payout by hand.
