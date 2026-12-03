@@ -137,6 +137,8 @@ input.in:focus{border-color:var(--accent)}
 .upnext .r span{width:24px;height:24px;border-radius:50%;background:var(--card2);display:grid;place-items:center;font-size:12px;font-weight:800;flex:none}
 .actionbar{position:fixed;left:0;right:0;bottom:calc(66px + var(--safe-b));padding:10px 16px;background:linear-gradient(180deg,rgba(11,13,18,0),var(--bg) 35%);z-index:15}
 .actionbar>div{max-width:528px;margin:0 auto}
+/* room for the action button too, so the last card (e.g. "Add to trip") can scroll clear of it */
+body:has(.actionbar:not(.hidden)) .wrap{padding-bottom:calc(190px + var(--safe-b))}
 .done{text-align:center;padding:40px 16px}
 .done .c{width:84px;height:84px;border-radius:50%;background:rgba(34,197,94,.15);color:var(--accent);display:grid;place-items:center;font-size:44px;margin:0 auto 12px}
 
@@ -581,7 +583,8 @@ input.in:focus{border-color:var(--accent)}
   async function resumeOnline(){
     await refreshBoard(true);
     lastOfferIds = new Set((BOARD?.offers || []).map(o => o.id));
-    if(BOARD?.driver?.is_online){ online = true; startGps(); startLoops(); keepAwake(); sendHeartbeat(true).catch(() => {}); }
+    // The board was drawn before we knew we're online — redraw so offers show instead of "You're offline".
+    if(BOARD?.driver?.is_online){ online = true; renderBoard(); startGps(); startLoops(); keepAwake(); sendHeartbeat(true).catch(() => {}); }
     else if(BOARD?.route){ clearInterval(boardTimer); boardTimer = setInterval(() => refreshBoard(), 8000); }
     statusUI();
   }

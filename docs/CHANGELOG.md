@@ -4,6 +4,25 @@ Dated log of drastic/significant changes — bug fixes touching core flows (chec
 
 ---
 
+## 2026-12-03 — Rider app: offers hidden on reopen, action button covering the last card
+
+Found while recording screenshots of /rider with a local mock of `get_driver_board` / `get_rider_home` and the Netlify functions; nothing was written to the live database.
+
+**Bug 1: offers hidden on reopen.**
+- **Symptom:** a rider who reopened /rider while already online saw "You're offline. Switch on above…" under Delivery offers. The pill said Online and the badge showed 1, but the offers stayed hidden until the board changed.
+- **Root cause:** `resumeOnline()` drew the board before it set `online = true`. The 8 s refresh only redraws when the board data changes.
+- **Fix:** `resumeOnline()` now calls `renderBoard()` again right after setting `online`.
+
+**Bug 2: action button covering the last card.**
+- **Symptom:** on a trip, the fixed action button ("I'm at the store", "Confirm delivery"…) sat over the end of the page. That end held the "No thanks / Add to trip" buttons of an add-to-trip offer, which never scrolled clear.
+- **Root cause:** `.wrap` only reserved room for the tab bar.
+- **Fix:** while the action bar is showing, `.wrap` gets 190px of bottom padding (`body:has(.actionbar:not(.hidden))`).
+
+**Files:**
+- rider.html
+
+---
+
 ## 2026-12-03 — Plata Special: R100 → R109
 
 **Why:** at R100 (store price R100, so R0 mark-up), the one paid Special order (today, R134.97 incl. R34.97 delivery) left Umzila at about −R3.77: PayFast fee −R7.27 and rider pay −R31.47 (90 % of delivery, external riders counted as a cost). In ~8 days it sold 1 unit, with nothing else in the basket, so it wasn't working as a loss-leader.
